@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>InvestQuest - Virtual Investment Simulator</title>
+<style>
+  /* ======= RESET & BASE ======= */
+  * { box-sizing: border-box; margin:0; padding:0; font-family: 'DM Sans', sans-serif; }
+  body { background-color:#f0f2f5; color:#111; display:flex; flex-direction:column; min-height:100vh; }
+  h1,h2,h3,h4,h5,h6 { margin-bottom:0.5rem; }
+  button { cursor:pointer; }
+
+  /* ======= CONTAINER ======= */
+  .container { max-width:1200px; margin:0 auto; padding:2rem; flex:1; }
+
+  /* ======= HEADER ======= */
+  header { background-color:#1e293b; color:#fff; padding:1rem 2rem; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:1.5rem; }
+  header button { background:#3b82f6; border:none; color:#fff; padding:0.5rem 1rem; border-radius:5px; }
+
+  /* ======= DASHBOARD TABS ======= */
+  nav { display:flex; gap:1rem; margin-bottom:1rem; }
+  nav button { background:#e2e8f0; border:none; padding:0.5rem 1rem; border-radius:5px; }
+  nav button.active { background:#3b82f6; color:#fff; }
+
+  /* ======= SECTIONS ======= */
+  section { display:none; }
+  section.active { display:block; }
+
+  /* ======= DASHBOARD ======= */
+  .balance { font-size:1.5rem; margin-bottom:1rem; }
+  .portfolio-summary, .transactions-table, .market-table { width:100%; border-collapse:collapse; margin-bottom:1rem; }
+  .portfolio-summary th, .portfolio-summary td,
+  .transactions-table th, .transactions-table td,
+  .market-table th, .market-table td { border:1px solid #cbd5e1; padding:0.5rem; text-align:center; }
+
+  /* ======= TRADE FORM ======= */
+  .trade-form { display:flex; gap:1rem; margin-bottom:1rem; flex-wrap:wrap; }
+  .trade-form select, .trade-form input { padding:0.5rem; border-radius:5px; border:1px solid #cbd5e1; }
+
+  /* ======= BUTTONS ======= */
+  .trade-form button { background:#10b981; color:#fff; border:none; padding:0.5rem 1rem; border-radius:5px; }
+  .reset-btn { background:#ef4444; color:#fff; border:none; padding:0.5rem 1rem; border-radius:5px; margin-top:1rem; }
+
+  /* ======= CHART ======= */
+  canvas { max-width:100%; margin-bottom:1rem; background:#fff; border:1px solid #cbd5e1; border-radius:5px; }
+
+  /* ======= LIGHT/DARK MODE ======= */
+  body.dark { background:#111827; color:#f9fafb; }
+  body.dark header { background:#111827; color:#f9fafb; }
+  body.dark nav button { background:#374151; color:#f9fafb; }
+  body.dark nav button.active { background:#3b82f6; color:#fff; }
+  body.dark .portfolio-summary th, body.dark .portfolio-summary td,
+  body.dark .transactions-table th, body.dark .transactions-table td,
+  body.dark .market-table th, body.dark .market-table td { border:1px solid #4b5563; }
+  body.dark .trade-form select, body.dark .trade-form input { border:1px solid #4b5563; background:#1f2937; color:#f9fafb; }
+</style>
+</head>
+<body>
+<header>
+  <h1>InvestQuest</h1>
+  <button id="toggleTheme">Toggle Dark Mode</button>
+</header>
+
+<div class="container">
+  <nav>
+    <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="market">Market</button>
+    <button data-tab="portfolio">Portfolio</button>
+    <button data-tab="transactions">Transactions</button>
+  </nav>
+
+  <!-- ======= DASHBOARD ======= -->
+  <section id="dashboard" class="active">
+    <div class="balance">Balance: $<span id="balance">100000</span></div>
+    <canvas id="portfolioChart" height="200"></canvas>
+  </section>
+
+  <!-- ======= MARKET ======= -->
+  <section id="market">
+    <table class="market-table">
+      <thead>
+        <tr><th>Asset</th><th>Type</th><th>Price ($)</th><th>Action</th></tr>
+      </thead>
+      <tbody id="marketBody"></tbody>
+    </table>
+    <div class="trade-form">
+      <select id="tradeAsset"></select>
+      <select id="tradeType">
+        <option value="buy">Buy</option>
+        <option value="sell">Sell</option>
+      </select>
+      <input type="number" id="tradeAmount" placeholder="Quantity">
+      <button id="executeTrade">Execute</button>
+    </div>
+    <button class="reset-btn" id="resetPortfolio">Reset Portfolio</button>
+  </section>
+
+  <!-- ======= PORTFOLIO ======= -->
+  <section id="portfolio">
+    <table class="portfolio-summary">
+      <thead>
+        <tr><th>Asset</th><th>Quantity</th><th>Average Cost ($)</th><th>Current Price ($)</th><th>Value ($)</th></tr>
+      </thead>
+      <tbody id="portfolioBody"></tbody>
+    </table>
+  </section>
+
+  <!-- ======= TRANSACTIONS ======= -->
+  <section id="transactions">
+    <table class="transactions-table">
+      <thead>
+        <tr><th>Time</th><th>Type</th><th>Asset</th><th>Quantity</th><th>Price ($)</th><th>Total ($)</th></tr>
+      </thead>
+      <tbody id="transactionsBody"></tbody>
+    </table>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // ======= GLOBAL STATE =======
+  const initialBalance = 100000;
+  let balance = parseFloat(localStorage.getItem('balance')) || initialBalance;
+  let portfolio = JSON.parse(localStorage.getItem('portfolio')) || {};
+  let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+  let assets = [
+    { symbol:'AAPL', type:'Stock', price:150 },
+    { symbol:'GOOG', type:'Stock', price:2800 },
+    { symbol:'BTC', type:'Crypto', price:50000 },
+    { symbol:'ETH', type:'Crypto', price:3500 },
+    { symbol:'BND', type:'Bond', price:100 },
+    { symbol:'S&P', type:'ETF', price:450 },
+    { symbol:'SAV', type:'Savings', price:1 },
+  ];
+
+  // ======= ELEMENTS =======
+  const balanceEl = document.getElementById('balance');
+  const portfolioBody = document.getElementById('portfolioBody');
+  const transactionsBody = document.getElementById('transactionsBody');
+  const marketBody = document.getElementById('marketBody');
+  const tradeAsset = document.getElementById('tradeAsset');
+  const tradeType = document.getElementById('tradeType');
+  const tradeAmount = document.getElementById('tradeAmount');
+  const executeTradeBtn = document.getElementById('executeTrade');
+  const resetBtn = document.getElementById('resetPortfolio');
+  const toggleThemeBtn = document.getElementById('toggleTheme');
+
+  // ======= THEME =======
+  toggleThemeBtn.addEventListener('click', () => {
+    document.body.classList.toggle('dark');
+  });
+
+  // ======= TAB NAVIGATION =======
+  document.querySelectorAll('nav button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('section').forEach(sec => sec.classList.remove('active'));
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // ======= MARKET TABLE =======
+  function renderMarket() {
+    marketBody.innerHTML = '';
+    tradeAsset.innerHTML = '';
+    assets.forEach(asset => {
+      // market table
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${asset.symbol}</td><td>${asset.type}</td><td>${asset.price.toFixed(2)}</td><td>${asset.type !== 'Savings' ? 'Trade below' : '-'}</td>`;
+      marketBody.appendChild(tr);
+      // trade select
+      if(asset.type !== 'Savings') {
+        const option = document.createElement('option');
+        option.value = asset.symbol;
+        option.textContent = asset.symbol;
+        tradeAsset.appendChild(option);
+      }
+    });
+  }
+
+  // ======= PORTFOLIO =======
+  function renderPortfolio() {
+    portfolioBody.innerHTML = '';
+    for(const symbol in portfolio) {
+      const p = portfolio[symbol];
+      const asset = assets.find(a => a.symbol === symbol);
+      const value = p.quantity * asset.price;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${symbol}</td><td>${p.quantity}</td><td>${p.avgCost.toFixed(2)}</td><td>${asset.price.toFixed(2)}</td><td>${value.toFixed(2)}</td>`;
+      portfolioBody.appendChild(tr);
+    }
+  }
+
+  // ======= TRANSACTIONS =======
+  function renderTransactions() {
+    transactionsBody.innerHTML = '';
+    transactions.slice().reverse().forEach(t => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${t.time}</td><td>${t.type}</td><td>${t.symbol}</td><td>${t.quantity}</td><td>${t.price.toFixed(2)}</td><td>${t.total.toFixed(2)}</td>`;
+      transactionsBody.appendChild(tr);
+    });
+  }
+
+  // ======= BALANCE =======
+  function renderBalance() {
+    balanceEl.textContent = balance.toFixed(2);
+  }
+
+  // ======= SAVE STATE =======
+  function saveState() {
+    localStorage.setItem('balance', balance);
+    localStorage.setItem('portfolio', JSON.stringify(portfolio));
+    localStorage.setItem('transactions', JSON.stringify(transactions));
+  }
+
+  // ======= EXECUTE TRADE =======
+  executeTradeBtn.addEventListener('click', () => {
+    const symbol = tradeAsset.value;
+    const type = tradeType.value;
+    const amount = parseFloat(tradeAmount.value);
+    const asset = assets.find(a => a.symbol === symbol);
+    if(!amount || amount <=0) { alert('Enter a valid quantity'); return; }
+    const total = amount * asset.price;
+    const time = new Date().toLocaleString();
+
+    if(type==='buy') {
+      if(total > balance) { alert('Insufficient funds'); return; }
+      balance -= total;
+      if(portfolio[symbol]) {
+        const prev = portfolio[symbol];
+        portfolio[symbol] = {
+          quantity: prev.quantity + amount,
+          avgCost: (prev.avgCost * prev.quantity + total)/(prev.quantity + amount)
+        };
+      } else {
+        portfolio[symbol] = { quantity: amount, avgCost: asset.price };
+      }
+    } else { // sell
+      if(!portfolio[symbol] || portfolio[symbol].quantity < amount) { alert('Not enough holdings'); return; }
+      portfolio[symbol].quantity -= amount;
+      balance += total;
+      if(portfolio[symbol].quantity === 0) delete portfolio[symbol];
+    }
+    transactions.push({time,type,symbol,quantity:amount,price:asset.price,total});
+    renderAll();
+    saveState();
+  });
+
+  // ======= RESET =======
+  resetBtn.addEventListener('click', () => {
+    if(!confirm('Are you sure you want to reset your portfolio?')) return;
+    balance = initialBalance;
+    portfolio = {};
+    transactions = [];
+    saveState();
+    renderAll();
+  });
+
+  // ======= PRICE SIMULATION =======
+  function simulateMarket() {
+    assets.forEach(a => {
+      const change = (Math.random()-0.5)*0.02; // -1% to +1%
+      a.price = Math.max(0.1, a.price*(1+change));
+    });
+    renderMarket();
+    renderPortfolio();
+    renderBalance();
+    updateChart();
+  }
+  setInterval(simulateMarket,3000);
+
+  // ======= CHART =======
+  const ctx = document.getElementById('portfolioChart').getContext('2d');
+  const chartData = { labels:[], datasets:[{label:'Portfolio Value', data:[], borderColor:'#3b82f6', fill:false}] };
+  const chart = new Chart(ctx, { type:'line', data:chartData, options:{responsive:true, animation:false, plugins:{legend:{display:false}}}});
+  function updateChart() {
+    const total = balance + Object.keys(portfolio).reduce((sum,symbol)=>{
+      const asset = assets.find(a=>a.symbol===symbol);
+      return sum + portfolio[symbol].quantity*asset.price;
+    },0);
+    const time = new Date().toLocaleTimeString();
+    chart.data.labels.push(time);
+    chart.data.datasets[0].data.push(total);
+    if(chart.data.labels.length>20) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+    chart.update();
+  }
+
+  // ======= INITIAL RENDER =======
+  function renderAll() {
+    renderMarket();
+    renderPortfolio();
+    renderTransactions();
+    renderBalance();
+    updateChart();
+  }
+  renderAll();
+</script>
+</body>
+</html>
